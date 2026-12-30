@@ -1,0 +1,42 @@
+name: Build ChiplessLRS for ESP32-S3 Super Mini
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Get ChiplessLRS (pinned)
+        run: |
+          git clone https://github.com/HoarderSam/ChiplessLRS.git clrs
+          git -C clrs checkout 36f82e391e91eff5091825007836e2fe8ea7c9d8
+      - name: Get ESP-IDF 6.2 (the commit the author used)
+        run: |
+          git init -q idf
+          cd idf
+          git remote add origin https://github.com/espressif/esp-idf.git
+          git fetch -q --depth 1 origin 25fe69f946311abdaf9ad56591f25fedbc20ac98
+          git checkout -q FETCH_HEAD
+          git submodule update --init --recursive --depth 1 --jobs 8
+          ./install.sh esp32s3
+      - name: Build
+        shell: bash
+        run: |
+          . idf/export.sh
+          cd clrs/esp-sdr-main
+          printf '%s\n' \
+            CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y \
+            CONFIG_SPIRAM=y \
+            CONFIG_SPIRAM_MODE_QUAD=y \
+            CONFIG_SPIRAM_SPEED_80M=y \
+            CONFIG_SPIRAM_USE_CAPS_ALLOC=y > sdkconfig.defaults.s3supermini
+          idf.py -DIDF_TARGET=esp32s3 "-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.s3supermini" build
+          for s in SPIRAM_MODE_QUAD SPIRAM_SPEED_80M ESPTOOLPY_FLASHSIZE_4MB; do grep -x "CONFIG_$s=y" sdkconfig; done
+          (cd build && python -m esptool --chip esp32s3 merge-bin -o "$GITHUB_WORKSPACE/ChiplessLRS-S3SuperMini-full.bin" @flash_args)
+          sha256sum "$GITHUB_WORKSPACE/ChiplessLRS-S3SuperMini-full.bin"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ChiplessLRS-S3SuperMini
+          path: ChiplessLRS-S3SuperMini-full.bin
+          if-no-files-found: error
