@@ -1,0 +1,44 @@
+name: Build servo receiver for XIAO ESP32-C3
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: mine
+      - name: Get ChiplessLRS (pinned) and swap CRSF for servos
+        run: |
+          git clone https://github.com/HoarderSam/ChiplessLRS.git clrs
+          git -C clrs checkout 36f82e391e91eff5091825007836e2fe8ea7c9d8
+          cd clrs/esp-sdr-main/main
+          cp "$GITHUB_WORKSPACE/mine/elrs_output.h" targets/esp32c3/elrs_output.h
+          test "$(grep -c 'list(APPEND dependencies esp_hal_wdt)' CMakeLists.txt)" = 1
+          sed -i 's/list(APPEND dependencies esp_hal_wdt)/list(APPEND dependencies esp_hal_wdt esp_driver_ledc)/' CMakeLists.txt
+          git diff --stat
+      - name: Get ESP-IDF 6.2 (the commit the author used)
+        run: |
+          git init -q idf
+          cd idf
+          git remote add origin https://github.com/espressif/esp-idf.git
+          git fetch -q --depth 1 origin 25fe69f946311abdaf9ad56591f25fedbc20ac98
+          git checkout -q FETCH_HEAD
+          git submodule update --init --recursive --depth 1 --jobs 8
+          ./install.sh esp32c3
+      - name: Build
+        shell: bash
+        run: |
+          . idf/export.sh
+          cd clrs/esp-sdr-main
+          idf.py -DIDF_TARGET=esp32c3 build
+          riscv32-esp-elf-nm build/esp_sdr.elf | grep -E 'servo_failsafe|ledc_update_duty'
+          (cd build && python -m esptool --chip esp32c3 merge-bin -o "$GITHUB_WORKSPACE/ChiplessLRS-XIAO-C3-servo-full.bin" @flash_args)
+          sha256sum "$GITHUB_WORKSPACE/ChiplessLRS-XIAO-C3-servo-full.bin"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ChiplessLRS-XIAO-C3-servo
+          path: ChiplessLRS-XIAO-C3-servo-full.bin
+          if-no-files-found: error
