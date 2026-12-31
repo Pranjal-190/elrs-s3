@@ -26,9 +26,11 @@ bool elrs_sync(const uint8_t data[8], const uint8_t uid[4], elrs_sync_t *sync);
  * confirmation of elrs_uplink. */
 void elrs_link_stats(uint8_t data[8], const uint8_t uid[4], uint8_t nonce, unsigned quality, bool ack);
 /* The transmitter repeats each part of a data message (packet type 1) until it is confirmed. This
- * confirms them, as StubbornReceiver of ExpressLRS does, and drops the content. Start with {1}. */
+ * confirms them and drops the content. StubbornReceiver of ExpressLRS confirms the first part again
+ * with every repetition. With answers as rare as here an even number of them would cancel out, so
+ * repetitions are ignored. Start with {1, 255}. */
 typedef struct {
-    uint8_t expected;
+    uint8_t expected, last;
     bool ack;
 } elrs_uplink_t;
 void elrs_uplink(elrs_uplink_t *u, const uint8_t data[8]);

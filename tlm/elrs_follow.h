@@ -425,7 +425,7 @@ static const char *follow_run(const uint8_t uid[4], unsigned sf, unsigned second
         f->startup_us = 700;
         f->automatic = !seconds;
         f->telemetry = sf == 6 && elrs_telemetry_load();
-        f->uplink = (elrs_uplink_t){1, false};
+        f->uplink = (elrs_uplink_t){1, 255, false};
         f->wide = heap_caps_malloc(160000, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         f->queue = heap_caps_malloc(FOLLOW_QUEUE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
         f->scratch = heap_caps_aligned_alloc(16, lora_rx_scratch(sf), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);

@@ -65,6 +65,7 @@ void elrs_link_stats(uint8_t data[8], const uint8_t uid[4], uint8_t nonce, unsig
 
 void elrs_uplink(elrs_uplink_t *u, const uint8_t data[8]) {
     const uint8_t part = data[1] & 127;
+    if (part == u->last) return;
     if (part == UPLINK_RESYNC || (part == 0 && u->expected > 1))
         u->expected = 1;
     else if (part && part == u->expected)
@@ -73,6 +74,7 @@ void elrs_uplink(elrs_uplink_t *u, const uint8_t data[8]) {
         u->expected = 2;
     else
         return;
+    u->last = part;
     u->ack = !u->ack;
 }
 

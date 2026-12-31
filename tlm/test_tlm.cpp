@@ -56,26 +56,28 @@ void test_link_stats()
     }
 }
 
-// Messages of all lengths over a link that loses packets both ways must all end.
+// Messages of all lengths over a link that loses packets both ways must all end, however many parts
+// come between two answers.
 static_assert(ELRS_MSP_MAX_PACKAGES == 14, "UPLINK_RESYNC in elrs_link.c");
 void test_uplink()
 {
     StubbornSender sender;
     sender.setMaxPackageIndex(ELRS_MSP_MAX_PACKAGES);
     sender.UpdateTelemetryRate(250, 32, 1);
-    elrs_uplink_t u = {1, false};
+    elrs_uplink_t u = {1, 255, false};
     uint8_t message[ELRS_DATA_UL_BUFFER] = {0};
-    for (int n = 0; n < 3000; n++) {
-        if (n % 500 == 499) u = (elrs_uplink_t){1, false}; // the receiver starts again
+    for (int n = 0; n < 6000; n++) {
+        if (n % 500 == 499) u = (elrs_uplink_t){1, 255, false}; // the receiver starts again
         sender.SetDataToTransmit(message, 1 + rnd() % sizeof(message));
-        const int loss = n % 3 * 20;
+        const int loss = n / 40 % 3 * 20;
+        const int gap = 1 + n % 40;
         int turn = 0;
         while (sender.IsActive()) {
             TEST_ASSERT_LESS_THAN(200000, ++turn);
             uint8_t air[8] = {1};
             air[1] = sender.GetCurrentPayload(air + 2, ELRS4_DATA_UL_BYTES_PER_CALL);
             if ((int)(rnd() % 100) >= loss) elrs_uplink(&u, air);
-            if (turn % 8 == 0 && (int)(rnd() % 100) >= loss) sender.ConfirmCurrentPayload(u.ack);
+            if (turn % gap == 0 && (int)(rnd() % 100) >= loss) sender.ConfirmCurrentPayload(u.ack);
         }
     }
 }
