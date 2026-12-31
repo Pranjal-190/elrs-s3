@@ -1,0 +1,71 @@
+name: Build ELRS 4.0 servo receiver with telemetry (experimental)
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: mine
+      - name: Compare with the official ExpressLRS 4.0.1 code
+        run: |
+          git clone -q --depth 1 --branch 4.0.1 https://github.com/ExpressLRS/ExpressLRS.git elrs
+          test "$(git -C elrs rev-parse HEAD)" = b5a5b5fdbed0d8420d0b4f5a3c55f380557def74
+          mkdir elrs/src/test/test_chipless elrs/src/test/test_tlm
+          cp mine/tlm/elrs_link.c mine/tlm/elrs_link.h mine/test_main.cpp elrs/src/test/test_chipless/
+          cp mine/tlm/elrs_link.c mine/tlm/elrs_link.h mine/tlm/test_tlm.cpp elrs/src/test/test_tlm/
+          pip install -q platformio
+          cd elrs/src
+          PLATFORMIO_BUILD_FLAGS=-DRegulatory_Domain_ISM_2400 pio test -e native -f test_chipless -f test_tlm -f test_ota -f test_fhss
+      - name: Decode simulated radio frames in both polarities
+        run: |
+          git clone -q https://github.com/HoarderSam/ChiplessLRS.git clrs
+          git -C clrs checkout -q 36f82e391e91eff5091825007836e2fe8ea7c9d8
+          s=clrs/esp-sdr-main/main/targets/esp32s3
+          gcc -std=gnu11 -O2 -Wall -Wextra -Werror -c mine/tlm/elrs_link.c -o elrs_link.o
+          gcc -std=gnu11 -O2 -I$s -Imine/tlm mine/test_iq.c $s/lora_rx.c elrs_link.o -lm -o test_iq
+          ./test_iq
+          gcc -std=gnu11 -O2 -Wall -I$s -Imine/tlm mine/tlm/test_wave.c $s/lora_rx.c elrs_link.o -lm -o test_wave
+          ./test_wave
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: mine
+      - name: Get ChiplessLRS (pinned) and add the ELRS 4.0 rules
+        run: |
+          git clone https://github.com/HoarderSam/ChiplessLRS.git clrs
+          git -C clrs checkout 36f82e391e91eff5091825007836e2fe8ea7c9d8
+          cp mine/tlm/elrs_link.c mine/tlm/elrs_link.h mine/tlm/elrs_follow.h mine/tlm/elrs_tx.h mine/tlm/lora_wave.h clrs/esp-sdr-main/main/targets/esp32s3/
+          git -C clrs diff --stat
+      - name: Get ESP-IDF 6.2 (the commit the author used)
+        run: |
+          git init -q idf
+          cd idf
+          git remote add origin https://github.com/espressif/esp-idf.git
+          git fetch -q --depth 1 origin 25fe69f946311abdaf9ad56591f25fedbc20ac98
+          git checkout -q FETCH_HEAD
+          git submodule update --init --recursive --depth 1 --jobs 8
+          ./install.sh esp32s3
+      - name: Build
+        shell: bash
+        run: |
+          . idf/export.sh
+          cd clrs/esp-sdr-main
+          idf.py -DIDF_TARGET=esp32s3 "-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.defaults.iqb" build
+          grep -x CONFIG_SPIRAM_MODE_OCT=y sdkconfig
+          xtensa-esp32s3-elf-nm build/esp_sdr.elf | grep -E 'elrs_sync|tx_packet|txcal_debuge_mode|ram_set_txcap_reg'
+          xtensa-esp32s3-elf-nm build/esp_sdr.elf | grep -E '^403.* tx_packet'
+          (cd build && python -m esptool --chip esp32s3 merge-bin -o "$GITHUB_WORKSPACE/ChiplessLRS-XIAO-S3-ELRS4-TLM-full.bin" @flash_args)
+          sha256sum "$GITHUB_WORKSPACE/ChiplessLRS-XIAO-S3-ELRS4-TLM-full.bin"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ChiplessLRS-XIAO-S3-ELRS4-TLM
+          path: ChiplessLRS-XIAO-S3-ELRS4-TLM-full.bin
+          if-no-files-found: error
