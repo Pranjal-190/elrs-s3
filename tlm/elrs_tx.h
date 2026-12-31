@@ -48,8 +48,8 @@ static void tx_end(void) {
     phy_set_rxclk_en(1);
     gain_apply();
 }
-/* One packet, starting now, with interrupts off for 3.3 ms. */
-static void IRAM_ATTR tx_packet(const wave_t *w) {
+/* One packet, starting now, with interrupts off for 3.3 ms. Inlined, it would run from flash. */
+static void __attribute__((noinline)) IRAM_ATTR tx_packet(const wave_t *w) {
     const unsigned irq = portSET_INTERRUPT_MASK_FROM_ISR();
     const uint32_t begin = esp_cpu_get_cycle_count();
     uint32_t at = 0; /* start of the symbol in 1/64 cycles */
